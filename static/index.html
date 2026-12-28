@@ -1,0 +1,368 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <meta name="theme-color" content="#14281f">
+  <title>Flock Check</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Bricolage+Grotesque:opsz,wght@12..96,600;12..96,800&family=Figtree:wght@400;600;700&display=swap" rel="stylesheet">
+  <link rel="stylesheet" href="/static/css/main.css">
+</head>
+<body>
+
+<div id="offline-banner" role="alert">You're offline</div>
+
+<header>
+  <div>
+    <h1>Flock Check</h1>
+    <div class="header-sub">Screen your cages for visibly sick birds</div>
+  </div>
+  <div class="lang-toggle" id="lang-toggle" aria-label="Language">
+    <button class="lang-btn active" onclick="setLang('en')">EN</button>
+    <button class="lang-btn"        onclick="setLang('ta')">த</button>
+  </div>
+</header>
+
+<main>
+  <!-- SCAN TAB -->
+  <section id="scan">
+    <div class="card">
+      <h2 id="lbl-tabScan">Check cage</h2>
+      <input type="text" id="cage" maxlength="40" placeholder="Cage number, e.g. A-12" autocomplete="off">
+
+      <label class="btn btn-file">
+        <span id="lbl-takePhoto">📷 Take photo</span>
+        <input type="file" accept="image/*" capture="environment" onchange="analyseFile(this)">
+      </label>
+
+      <label class="btn btn-file btn-alt" style="margin-top:8px">
+        <span id="lbl-uploadPhoto">📁 Upload photo</span>
+        <input type="file" accept="image/*" onchange="analyseFile(this)">
+      </label>
+
+      <p class="text-grey mt-8" id="lbl-photoHint">Shoot from the front, slightly above head height, while birds feed.</p>
+    </div>
+    <div id="out" aria-live="polite"></div>
+  </section>
+
+  <!-- DASHBOARD TAB -->
+  <section id="dash" hidden>
+    <form class="date-filter card" onsubmit="applyDateFilter(event)">
+      <div style="flex:1;min-width:130px">
+        <label for="date-from" id="lbl-dateFrom">From</label>
+        <input type="date" id="date-from">
+      </div>
+      <div style="flex:1;min-width:130px">
+        <label for="date-to" id="lbl-dateTo">To</label>
+        <input type="date" id="date-to">
+      </div>
+      <button type="submit" class="btn btn-sm" id="lbl-apply">Apply</button>
+    </form>
+    <div id="dash-content"></div>
+  </section>
+</main>
+
+<nav>
+  <button id="tab-scan" class="active" onclick="showTab('scan')">
+    <span class="nav-icon">📷</span>
+    <span id="lbl-nav-scan">Check cage</span>
+    <span class="nav-underline"></span>
+  </button>
+  <button id="tab-dash" onclick="showTab('dash')">
+    <span class="nav-icon">📊</span>
+    <span id="lbl-nav-dash">Dashboard</span>
+    <span class="nav-underline"></span>
+  </button>
+</nav>
+
+<div id="zoom-overlay" onclick="this.classList.remove('open')">
+  <img id="zoom-img" src="" alt="Zoomed bird">
+</div>
+
+<script>
+// ─── i18n ─────────────────────────────────────────────────────────────────
+const STRINGS = {
+  en: {
+    tabScan:"Check cage", takePhoto:"📷 Take photo", uploadPhoto:"📁 Upload photo",
+    photoHint:"Shoot from the front, slightly above head height, while birds feed.",
+    checking:"Checking birds…",
+    healthy:"Looks healthy", review:"Check this cage",
+    urgent:"⚠️ Urgent — call the vet", cant_tell:"Retake photo",
+    wasThisRight:"Was this right?", correct:"✓ Yes, correct", wrong:"✗ No, wrong",
+    saved:"Saved", retry:"Try again",
+    serverError:"Analysis failed — please try again.",
+    totalScans:"Photos checked", urgentLabel:"Urgent",
+    reviewLabel:"Need checking", accuracy:"Marked correct",
+    signsTitle:"Signs seen", noSigns:"No signs recorded yet.",
+    cagesTitle:"Cages needing attention", noCages:"No urgent or review scans yet.",
+    recentTitle:"Recent checks", noRecent:"Check a cage to see it here.",
+    exportCsv:"⬇ Download report (CSV)",
+    dateFrom:"From", dateTo:"To", apply:"Apply",
+    noCageNumber:"No cage number",
+  },
+  ta: {
+    tabScan:"கூண்டு சரிபார்", takePhoto:"📷 படம் எடுக்கவும்", uploadPhoto:"📁 படம் பதிவேற்றவும்",
+    photoHint:"பறவைகள் தீவனம் உண்ணும்போது, முன்பக்கத்திலிருந்து சற்று மேலிருந்து படம் எடுக்கவும்.",
+    checking:"பரிசோதிக்கப்படுகிறது…",
+    healthy:"ஆரோக்கியமாக தெரிகிறது", review:"கூண்டை சரிபார்க்கவும்",
+    urgent:"⚠️ அவசரம் — மருத்துவரை அழைக்கவும்", cant_tell:"மீண்டும் படம் எடுக்கவும்",
+    wasThisRight:"இது சரியா?", correct:"✓ ஆம்", wrong:"✗ தவறு",
+    saved:"சேமிக்கப்பட்டது", retry:"மீண்டும் முயலவும்",
+    serverError:"தோல்வியடைந்தது — மீண்டும் முயலவும்.",
+    totalScans:"சரிபார்க்கப்பட்டவை", urgentLabel:"அவசரம்",
+    reviewLabel:"சரிபார்க்க வேண்டியவை", accuracy:"சரியாக குறிக்கப்பட்டவை",
+    signsTitle:"கண்டறியப்பட்ட அறிகுறிகள்", noSigns:"இன்னும் அறிகுறிகள் இல்லை.",
+    cagesTitle:"கவனிக்க வேண்டிய கூண்டுகள்", noCages:"இன்னும் ஸ்கேன்கள் இல்லை.",
+    recentTitle:"சமீபத்திய சரிபார்ப்புகள்", noRecent:"கூண்டைச் சரிபார்க்கவும்.",
+    exportCsv:"⬇ CSV பதிவிறக்கவும்",
+    dateFrom:"தொடக்கம்", dateTo:"முடிவு", apply:"பயன்படுத்து",
+    noCageNumber:"கூண்டு எண் இல்லை",
+  }
+};
+const SIGN_NICE = {
+  drooping_wing:"Drooping wing", hunched_posture:"Hunched posture",
+  closed_or_swollen_eye:"Closed / swollen eye", swollen_face:"Swollen face",
+  discolored_comb_or_wattle:"Discolored comb / wattle",
+  twisted_neck:"Twisted neck", ruffled_feathers:"Ruffled feathers",
+};
+
+let _lang = localStorage.getItem("lang") || "en";
+
+function t(k) {
+  return (STRINGS[_lang] && STRINGS[_lang][k]) || STRINGS.en[k] || k;
+}
+
+function setLang(lang) {
+  _lang = lang;
+  localStorage.setItem("lang", lang);
+  document.querySelectorAll(".lang-btn").forEach(b => b.classList.toggle("active", b.textContent.trim() === (lang === "en" ? "EN" : "த")));
+  applyTranslations();
+}
+
+function applyTranslations() {
+  document.querySelectorAll("[id^='lbl-']").forEach(el => {
+    const key = el.id.replace("lbl-", "").replace("nav-scan","tabScan").replace("nav-dash","tabDash");
+    if (STRINGS.en[key]) el.textContent = t(key);
+  });
+  document.getElementById("cage").placeholder = "A-12";
+}
+
+// ─── Tabs ─────────────────────────────────────────────────────────────────
+let _dashFrom = null, _dashTo = null;
+
+function showTab(tab) {
+  document.getElementById("scan").hidden = (tab !== "scan");
+  document.getElementById("dash").hidden = (tab !== "dash");
+  document.getElementById("tab-scan").classList.toggle("active", tab === "scan");
+  document.getElementById("tab-dash").classList.toggle("active", tab === "dash");
+  if (tab === "dash") loadDashboard();
+}
+
+function applyDateFilter(e) {
+  e.preventDefault();
+  _dashFrom = document.getElementById("date-from").value || null;
+  _dashTo   = document.getElementById("date-to").value   || null;
+  loadDashboard();
+}
+
+// ─── Helpers ──────────────────────────────────────────────────────────────
+const esc = s => String(s ?? "").replace(/[&<>"']/g, c => "&#" + c.charCodeAt(0) + ";");
+
+async function apiFetch(url, opts) {
+  const r = await fetch(url, opts);
+  if (!r.ok) {
+    let msg = "HTTP " + r.status;
+    try { msg = (await r.json()).detail || msg; } catch {}
+    throw new Error(msg);
+  }
+  return r.json();
+}
+
+// ─── Scan ─────────────────────────────────────────────────────────────────
+const lastCage = localStorage.getItem("last_cage");
+if (lastCage) document.getElementById("cage").value = lastCage;
+
+async function analyseFile(input) {
+  const file = input.files[0];
+  if (!file) return;
+  input.value = "";
+
+  const cage = document.getElementById("cage").value.trim();
+  if (cage) localStorage.setItem("last_cage", cage);
+
+  const localUrl = URL.createObjectURL(file);
+  document.querySelectorAll('input[type="file"]').forEach(i => i.disabled = true);
+
+  document.getElementById("out").innerHTML = `
+    <div class="card loading-card">
+      <div class="photo-wrap"><img src="${localUrl}" alt="photo"></div>
+      <div class="spinner"></div>
+      <p>${esc(t("checking"))}</p>
+    </div>`;
+
+  const form = new FormData();
+  form.append("photo", file);
+  form.append("cage", cage);
+
+  try {
+    const d = await apiFetch("/api/scan", { method: "POST", body: form });
+    renderResult(d, localUrl);
+  } catch (err) {
+    renderScanError(err, file, localUrl);
+  } finally {
+    document.querySelectorAll('input[type="file"]').forEach(i => i.disabled = false);
+  }
+}
+
+function renderResult(d, localUrl) {
+  const isUrgent = s => ["twisted_neck","swollen_face","discolored_comb_or_wattle"].some(x => s.includes(x));
+  const boxes = d.flagged_birds.map((b, i) => {
+    const [y0,x0,y1,x1] = b.box_2d;
+    const cls = isUrgent(b.signs) ? "bbox bbox-urgent" : "bbox bbox-review";
+    return `<div class="${cls}" style="top:${y0/10}%;left:${x0/10}%;height:${(y1-y0)/10}%;width:${(x1-x0)/10}%"
+      onclick="document.getElementById('zoom-overlay').classList.add('open');document.getElementById('zoom-img').src=this.closest('.photo-wrap').querySelector('img').src">
+      <span class="bbox-label">${i+1}</span></div>`;
+  }).join("");
+
+  const birds = d.flagged_birds.map((b,i) =>
+    `<p><b>Bird ${i+1}:</b> ${esc(b.signs.map(s=>s.replaceAll("_"," ")).join(", "))}. ${esc(b.note)} <span class="text-grey">(${esc(b.confidence)})</span></p>`
+  ).join("");
+
+  document.getElementById("out").innerHTML = `
+    <div class="card">
+      <span class="tag tag-${esc(d.status)}">${esc(t(d.status))}</span>
+      <p class="mt-8">${esc(d.summary)}</p>
+      <div class="photo-wrap"><img src="${localUrl}" alt="photo">${boxes}</div>
+      ${birds}
+      <p>${d.birds_visible} bird${d.birds_visible===1?"":"s"} visible.</p>
+      ${d.retake_tip ? `<p class="text-grey">${esc(d.retake_tip)}</p>` : ""}
+      <p><b>${esc(t("wasThisRight"))}</b></p>
+      <div style="display:flex;gap:8px">
+        <button class="btn btn-alt btn-sm" onclick="submitVerdict(${d.id},'correct',this)">${esc(t("correct"))}</button>
+        <button class="btn btn-alt btn-sm" onclick="submitVerdict(${d.id},'wrong',this)">${esc(t("wrong"))}</button>
+      </div>
+    </div>`;
+}
+
+function renderScanError(err, file, localUrl) {
+  document.getElementById("out").innerHTML = `
+    <div class="card error-card">
+      <div class="photo-wrap"><img src="${localUrl}" alt="photo"></div>
+      <span class="error-icon">⚠️</span>
+      <p class="error-msg">${esc(err.message || t("serverError"))}</p>
+      <button class="btn btn-alt" id="retry-btn">${esc(t("retry"))}</button>
+    </div>`;
+  document.getElementById("retry-btn").onclick = () => {
+    const dt = new DataTransfer();
+    dt.items.add(file);
+    analyseFile({ files: dt.files, value: "" });
+  };
+}
+
+async function submitVerdict(id, value, btn) {
+  try {
+    const form = new FormData();
+    form.append("value", value);
+    await apiFetch(`/api/scans/${id}/verdict`, { method: "POST", body: form });
+    btn.closest("div").querySelectorAll("button").forEach(b => b.disabled = true);
+    btn.textContent = t("saved");
+  } catch {}
+}
+
+// ─── Dashboard ────────────────────────────────────────────────────────────
+async function loadDashboard() {
+  const el = document.getElementById("dash-content");
+  el.innerHTML = `<div class="card loading-card"><div class="spinner"></div></div>`;
+
+  const qs = new URLSearchParams();
+  if (_dashFrom) qs.set("date_from", _dashFrom);
+  if (_dashTo)   qs.set("date_to",   _dashTo);
+  const q = qs.toString() ? "?" + qs : "";
+
+  try {
+    const [dash, scans] = await Promise.all([
+      apiFetch("/api/dashboard" + q),
+      apiFetch("/api/scans?page_size=30" + (_dashFrom ? "&date_from="+_dashFrom : "") + (_dashTo ? "&date_to="+_dashTo : "")),
+    ]);
+    el.innerHTML = buildDash(dash, scans);
+  } catch(err) {
+    el.innerHTML = `<div class="card"><p class="error-msg">⚠️ ${esc(err.message)}</p></div>`;
+  }
+}
+
+function buildDash(dash, scans) {
+  const { totals, sign_trends, cages_attention } = dash;
+  const rated = totals.correct + totals.wrong;
+  const acc = rated > 0 ? Math.round(100*totals.correct/rated)+"%" : "–";
+
+  const stats = `<div class="stats-grid">
+    ${statCard(totals.total, t("totalScans"))}
+    ${statCard(totals.urgent, t("urgentLabel"), "var(--red)")}
+    ${statCard(totals.review, t("reviewLabel"), "var(--amber)")}
+    ${statCard(acc, t("accuracy"))}
+  </div>`;
+
+  const signEntries = Object.entries(sign_trends).sort((a,b)=>b[1]-a[1]);
+  const maxS = Math.max(1, ...signEntries.map(e=>e[1]));
+  const signsHtml = signEntries.length
+    ? signEntries.map(([s,c]) => `
+        <div class="sign-bar">
+          <div class="sign-bar-label"><span>${esc(SIGN_NICE[s]||s)}</span><span>${c}</span></div>
+          <div class="sign-bar-track"><div class="sign-bar-fill" style="width:${100*c/maxS}%"></div></div>
+        </div>`).join("")
+    : `<p class="text-grey">${esc(t("noSigns"))}</p>`;
+
+  const cagesHtml = cages_attention.length
+    ? cages_attention.map(c => `
+        <div class="cage-row">
+          <span>${esc(c.cage||t("noCageNumber"))}</span>
+          <span class="text-grey">${c.count} scans · ${new Date(c.last_at).toLocaleDateString()}</span>
+        </div>`).join("")
+    : `<p class="text-grey">${esc(t("noCages"))}</p>`;
+
+  const recentHtml = scans.length
+    ? scans.map(r => `
+        <div class="scan-row">
+          <img class="scan-thumb" src="/api/scans/${r.id}/thumb" alt="" loading="lazy">
+          <div class="scan-info">
+            <div class="scan-cage">${esc(r.cage||t("noCageNumber"))}</div>
+            <span class="tag tag-${r.status}" style="font-size:.78rem;padding:3px 10px">${esc(t(r.status))}</span>
+            <div class="scan-time">${new Date(r.at).toLocaleString()}</div>
+          </div>
+        </div>`).join("")
+    : `<p class="text-grey">${esc(t("noRecent"))}</p>`;
+
+  const csvHref = "/api/dashboard/csv" + (_dashFrom||_dashTo
+    ? "?"+new URLSearchParams(Object.fromEntries([["date_from",_dashFrom],["date_to",_dashTo]].filter(x=>x[1])))
+    : "");
+
+  return `${stats}
+    <div class="card"><h2>${esc(t("signsTitle"))}</h2>${signsHtml}</div>
+    <div class="card"><h2>${esc(t("cagesTitle"))}</h2>${cagesHtml}</div>
+    <div class="card"><h2>${esc(t("recentTitle"))}</h2>${recentHtml}
+      <a class="btn btn-alt mt-8" href="${csvHref}" download="flock-report.csv">${esc(t("exportCsv"))}</a>
+    </div>`;
+}
+
+function statCard(val, label, color) {
+  return `<div class="stat-card">
+    <div class="numeral"${color?` style="color:${color}"`:""}>${esc(val)}</div>
+    <div class="stat-label">${esc(label)}</div>
+  </div>`;
+}
+
+// ─── Offline ──────────────────────────────────────────────────────────────
+function updateOnline() {
+  document.body.classList.toggle("offline", !navigator.onLine);
+}
+window.addEventListener("online",  updateOnline);
+window.addEventListener("offline", updateOnline);
+updateOnline();
+
+// ─── Boot ─────────────────────────────────────────────────────────────────
+applyTranslations();
+</script>
+</body>
+</html>
