@@ -5,13 +5,34 @@ services:
     plan: free
     dockerfilePath: ./Dockerfile
     envVars:
+      # ── LLM provider ──────────────────────────────────────────────────────
+      # Set ONE (or both — GROQ takes priority if set).
+
+      # Gemini
       - key: GEMINI_API_KEY
-        sync: false
+        sync: false          # enter value manually in Render dashboard
       - key: GEMINI_MODEL
         value: gemini-3.8-flash
+
+      # Groq (free tier)
+      - key: GROQ_API_KEY
+        sync: false          # enter value manually in Render dashboard
+      - key: GROQ_MODEL
+        value: qwen/qwen3.8-27b
+
+      # ── App config ────────────────────────────────────────────────────────
       - key: DAILY_SCAN_LIMIT
         value: "200"
+
+      # ── Database ──────────────────────────────────────────────────────────
+      # Turso (recommended for production — data persists across deploys).
+      # Leave both empty to fall back to local SQLite at DB_PATH.
       - key: TURSO_DATABASE_URL
         sync: false
       - key: TURSO_AUTH_TOKEN
         sync: false
+
+      # SQLite fallback path — /tmp survives the process lifetime but is
+      # wiped on every redeploy. Use Turso to avoid data loss.
+      - key: DB_PATH
+        value: /tmp/flock.db

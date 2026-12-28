@@ -16,8 +16,8 @@ COPY app/ ./app/
 COPY static/ ./static/
 COPY prompts/ ./prompts/
 
-# Expose port
+# Expose port (Render injects $PORT at runtime)
 EXPOSE 8000
 
-# Run with uvicorn via uv
-CMD ["uv", "run", "uvicorn", "app.main:app", "--host", "0.0.0.0", "--port", "8000"]
+# Run with uvicorn — $PORT is set by Render; fall back to 8000 locally
+CMD ["sh", "-c", "uv run uvicorn app.main:app --host 0.0.0.0 --port ${PORT:-8000}"]
